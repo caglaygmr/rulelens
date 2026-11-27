@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# İndirilen veri (script ile yeniden indirilebilir, repoya koymuyoruz)
+data/raw/
+data/processed/
+
+# Eğitilmiş modeller
+models/*.pt
+
+# macOS
+.DS_Store
+
+# Gizli bilgiler
+.env
