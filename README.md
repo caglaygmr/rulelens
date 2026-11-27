@@ -94,3 +94,7 @@ Veri setleri repoya dahil değildir. Kullanırken ilgili makalelere atıf yapıl
 ## Notlar
 
 Tasarım kararları ve veri analizleri [`docs/notlar/`](docs/notlar/) klasöründe.
+
+## Lisans
+
+Kod [MIT lisansı](LICENSE) ile yayınlanmıştır. Wazuh kural ve decoder dosyaları (GPLv2) ile veri setleri repoya dahil değildir; kendi lisanslarıyla script'ler aracılığıyla indirilir.

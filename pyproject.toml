@@ -3,6 +3,7 @@ name = "rulelens"
 version = "0.1.0"
 description = "Wazuh kural setindeki eksik ve gereksiz kuralları ML ile tespit eden yardımcı araç"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = []
 
