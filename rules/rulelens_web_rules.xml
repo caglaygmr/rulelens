@@ -1,0 +1,49 @@
+<!--
+  RuleLens tarafından üretildi (python -m rulelens.rulegen).
+  ANN'in riskli bulduğu ama varsayılan Wazuh kurallarının alarm vermediği web istekleri
+  için. Gereksinim: Wazuh 4.3+ (PCRE2). Eklemeden önce kendi loglarınızda deneyin.
+-->
+<group name="rulelens,web,accesslog,">
+
+  <rule id="100100" level="10">
+    <if_sid>31100</if_sid>
+    <url type="pcre2">(?i)^(?=.*\.ico)(?=.*css)(?!.*\.php)</url>
+    <id negate="yes">^2</id>
+    <id negate="yes">^3</id>
+    <description>RuleLens: riskli web isteği (URL'de '.php' değil, durum 2xx değil, durum 3xx değil, URL'de '.ico', URL'de 'css')</description>
+    <group>rulelens,attack,</group>
+  </rule>
+
+  <rule id="100101" level="10">
+    <if_sid>31100</if_sid>
+    <url type="pcre2">(?i)^(?=.*theme)(?!.*\.php)(?!.*\.js)(?!.*\.css)(?!.*favicon)</url>
+    <id>^2</id>
+    <description>RuleLens: riskli web isteği (URL'de '.php' değil, durum 2xx, URL'de '.js' değil, URL'de '.css' değil, URL'de 'favicon' değil, URL'de 'theme')</description>
+    <group>rulelens,attack,</group>
+  </rule>
+
+  <!-- Taban kural: 3xx yanıtları. Level 1: alarm üretmez ve kardeşleri arasında
+       en son denenir, böylece mevcut kuralların (ör. SQL injection) yerini almaz. -->
+  <rule id="100102" level="1">
+    <if_sid>31100</if_sid>
+    <id>^3</id>
+    <description>RuleLens: web isteği yönlendirildi (3xx).</description>
+    <group>rulelens,</group>
+  </rule>
+
+  <!-- 60 saniyede aynı IP'den ~16+ farklı URL'ye yönlendirme: tarama.
+       Wazuh'un 31151 kuralı sadece 4xx hatalarını sayar; her isteği giriş sayfasına
+       yönlendiren uygulamalara yapılan taramalar ona görünmez. Eşik, eğitimdeki normal
+       trafikte bir IP'nin ulaştığı en yüksek değerin 2 katı. -->
+  <rule id="100103" level="10" frequency="14" timeframe="60" ignore="60">
+    <if_matched_sid>100102</if_matched_sid>
+    <same_source_ip />
+    <different_url />
+    <description>RuleLens: aynı kaynaktan çok sayıda farklı URL yönlendirildi (olası tarama).</description>
+    <mitre>
+      <id>T1595</id>
+    </mitre>
+    <group>rulelens,attack,web_scan,</group>
+  </rule>
+
+</group>

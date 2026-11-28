@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import ipaddress
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -59,11 +59,20 @@ def _is_simple_http_request(ev: Event) -> bool:
 _COMPILED_RULES = {"is_simple_http_request": _is_simple_http_request}
 
 
+# different_* bayrağı → sayılan geçmiş olayda bu alan mevcut olaydakinden FARKLI olmalı
+_DIFFERENT_FLAGS = {"different_url": "url", "different_srcip": "srcip"}
+
+
 @dataclass
 class Result:
     rule_id: int | None
     level: int
     event: Event
+    # Kökten sonuca kadar eşleşen kurallar (trace=True ise)
+    path: list[int] = field(default_factory=list)
+    # (gölgelenen kural, onu gölgeleyen kardeş): koşulları uyduğu halde,
+    # aynı ebeveyn altında önce denenen bir kardeş kazandığı için seçilmeyenler
+    shadowed: list[tuple[int, int]] = field(default_factory=list)
 
     @property
     def alerted(self) -> bool:
@@ -178,7 +187,7 @@ class RuleEngine:
             sıfır hafızayla başlar. Bu yüzden varsayılan olarak kapalı.
         frequency_offset: korelasyon eşiğine eklenecek düzeltme. OSSEC belgesine göre
             kural ``frequency`` değerinden 2 fazla olayda tetiklenir; CAM-LDS
-            doğrulaması da +2'yi destekliyor (docs/notlar/06).
+            doğrulaması da +2'yi destekliyor (docs/notlar/04).
         """
         self.rules = rules
         self.decoders = decoders
@@ -240,6 +249,7 @@ class RuleEngine:
         sources = [self._history[s] for s in rule.if_matched_sid]
         sources += [self._group_history[g] for g in rule.if_matched_group]
         same = [_SAME_FLAGS[f] for f in rule.flags if f in _SAME_FLAGS]
+        different = [_DIFFERENT_FLAGS[f] for f in rule.flags if f in _DIFFERENT_FLAGS]
         key = (rule.id, *(ev.fields.get(f) for f in same))
         consumed = self._consumed.get(key, -1)
         window = rule.timeframe or 0
@@ -248,7 +258,8 @@ class RuleEngine:
             for seq, t, fields in reversed(hist):
                 if now - t > window or seq <= consumed:
                     break
-                if all(fields.get(f) is not None and fields.get(f) == ev.fields.get(f) for f in same):
+                if all(fields.get(f) is not None and fields.get(f) == ev.fields.get(f) for f in same) \
+                        and all(fields.get(f) != ev.fields.get(f) for f in different):
                     count += 1
         if count >= rule.frequency + self.frequency_offset:
             self._consumed[key] = self._seq
@@ -275,14 +286,27 @@ class RuleEngine:
         return self._correlation_ok(rule, ev, now)
 
     # --- değerlendirme --------------------------------------------------------
-    def _descend(self, rid: int, ev: Event, now: float, path: list[int]) -> int:
+    def _descend(self, rid: int, ev: Event, now: float, path: list[int],
+                 shadowed: list[tuple[int, int]] | None = None) -> int:
         path.append(rid)
-        for child in self.children.get(rid, ()):
+        kids = self.children.get(rid, ())
+        for i, child in enumerate(kids):
             if self._check(child, ev, now):
-                return self._descend(child, ev, now, path)
+                if shadowed is not None:
+                    self._record_shadowed(kids[i + 1:], child, ev, shadowed)
+                return self._descend(child, ev, now, path, shadowed)
         return rid
 
-    def evaluate(self, line: str) -> Result:
+    def _record_shadowed(self, later: tuple | list, winner: int, ev: Event,
+                         shadowed: list[tuple[int, int]]) -> None:
+        # Sadece durumsuz koşullara bakılır; korelasyon ve "ilk kez" kuralları
+        # geçmişe bağlı olduğu için burada değerlendirilmez.
+        for rid in later:
+            rule = self.rules[rid]
+            if rule.frequency is None and "if_fts" not in rule.flags and self.compiled[rid].matches(ev):
+                shadowed.append((rid, winner))
+
+    def evaluate(self, line: str, trace: bool = False) -> Result:
         ev = self.decoders.decode(line)
         self._seq += 1
         now = _event_time(ev, self._clock)
@@ -296,11 +320,13 @@ class RuleEngine:
             if not self._check(rid, ev, now):
                 continue
             path: list[int] = []
-            final = self._descend(rid, ev, now, path)
+            shadowed: list[tuple[int, int]] | None = [] if trace else None
+            final = self._descend(rid, ev, now, path, shadowed)
             for matched in path:  # korelasyon için zincirdeki tüm kuralları kaydet
                 self._remember(self.rules[matched], ev, now)
             rule = self.rules[final]
             if rule.ignore:
                 self._ignored_until[final] = now + rule.ignore
-            return Result(final, 0 if rule.noalert else rule.level, ev)
+            return Result(final, 0 if rule.noalert else rule.level, ev,
+                          path if trace else [], shadowed or [])
         return Result(None, 0, ev)

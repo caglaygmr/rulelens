@@ -1,4 +1,4 @@
-# 06 — Eşleştirme motoru: Wazuh'u Wazuh kurmadan çalıştırmak
+# 04 — Eşleştirme motoru: Wazuh'u Wazuh kurmadan çalıştırmak
 
 ## Ne yapıyor?
 
@@ -65,4 +65,4 @@ Bu başlı başına bir bulgu: **Yoğun bir taramada Wazuh olayların bir kısm�
 
 ## Desteklenmeyenler
 
-`<list>` (CDB listeleri), `<time>`/`<weekday>`, `different_*` korelasyonları ve `is_simple_http_request` dışındaki `compiled_rule`'lar. Bu kurallar motorda hiçbir zaman eşleşmez. Şu anki kural setimizde bunlardan hiçbiri kullanılmıyor (`python -m rulelens.rules` raporu).
+`<list>` (CDB listeleri), `<time>`/`<weekday>` ve `is_simple_http_request` dışındaki `compiled_rule`'lar. Bu kurallar motorda hiçbir zaman eşleşmez. Şu anki kural setimizde bunlardan hiçbiri kullanılmıyor (`python -m rulelens.rules` raporu).

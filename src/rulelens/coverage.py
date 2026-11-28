@@ -322,7 +322,7 @@ def render(steps: list[Step], agents: set[str]) -> str:
     w("")
     w(f"{len(flooding_steps)} adımda Wazuh ajanı \"event queue is full\" uyarısı verdi. Örneğin "
       "Nikto taraması sırasında ~195 bin web isteği Wazuh tarafından hiç işlenmedi (bkz. "
-      "[not 06](notlar/06-eslestirme-motoru.md)). Bir saldırgan önce gürültülü bir tarama yapıp "
+      "[not 04](notlar/04-eslestirme-motoru.md)). Bir saldırgan önce gürültülü bir tarama yapıp "
       "asıl saldırıyı o sırada gizleyebilir.")
     w("")
     if flooded_gaps:

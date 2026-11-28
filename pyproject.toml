@@ -5,7 +5,11 @@ description = "Wazuh kural setindeki eksik ve gereksiz kuralları ML ile tespit 
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "numpy>=2.4.6",
+    "scikit-learn>=1.9.1",
+    "torch>=2.15.0",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

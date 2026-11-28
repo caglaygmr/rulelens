@@ -181,7 +181,7 @@ Saldırıdan etkilenen makinelerden **6 tanesinde Wazuh ajanı yok**: `adminpc`,
 
 ## Olay kaybı
 
-54 adımda Wazuh ajanı "event queue is full" uyarısı verdi. Örneğin Nikto taraması sırasında ~195 bin web isteği Wazuh tarafından hiç işlenmedi (bkz. [not 06](notlar/06-eslestirme-motoru.md)). Bir saldırgan önce gürültülü bir tarama yapıp asıl saldırıyı o sırada gizleyebilir.
+54 adımda Wazuh ajanı "event queue is full" uyarısı verdi. Örneğin Nikto taraması sırasında ~195 bin web isteği Wazuh tarafından hiç işlenmedi (bkz. [not 04](notlar/04-eslestirme-motoru.md)). Bir saldırgan önce gürültülü bir tarama yapıp asıl saldırıyı o sırada gizleyebilir.
 
 Kuyruğun dolduğu adımların hiçbiri "kural açığı" olarak sınıflanmadı; yani kural açığı sonuçları olay kaybından etkilenmiyor.
 

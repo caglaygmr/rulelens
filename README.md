@@ -2,7 +2,6 @@
 
 **Wazuh kural setindeki eksik ve gereksiz kuralları makine öğrenmesiyle tespit edip yeni kural öneren araç.**
 
-> 🚧 Geliştirme aşamasında.
 
 ## Problem
 
@@ -35,16 +34,46 @@ Ayrıca saldırıdan etkilenen 8 makinenin sadece 2'sinde Wazuh ajanı vardı (1
 |---|---|
 | **Kural parser'ı** | Wazuh XML kurallarını okuyup ebeveyn-çocuk (`if_sid`) ağacını çıkarır |
 | **Eşleştirme motoru** | Bir logun hangi kuralı tetiklediğini Wazuh kurmadan simüle eder (gerçek Wazuh alert'leriyle **%89** uyumlu) |
-| **Kural analizörü** | Hiç tetiklenmeyen, gürültülü ve çakışan kuralları raporlar |
-| **Risk modeli (ANN)** | Tek bir MLP her log satırının saldırı türünü ve risk skorunu verir; autoencoder bilinmeyen saldırı adaylarını işaretler |
-| **Gap tespiti** | Yüksek risk skoru alan ama hiçbir anlamlı kurala takılmayan olayları bulur |
-| **Kural üretici** | Karar ağacı ile koşulları çıkarıp Wazuh XML kuralı önerir |
+| **Kural analizörü** | Normal trafikte gürültü yapan, kardeşine hep kaybeden ve hiç tetiklenmeyen kuralları raporlar |
+| **Risk modeli (ANN)** | Web isteklerine risk skoru verir (0 normal – 1 saldırı); korunan sitenin kendi normal trafiğiyle eğitilir |
+| **Kural yazıcı** | ANN'in riskli bulduğu ama Wazuh'un sessiz kaldığı istekler için kural önerir: karar ağacıyla tek istek kuralları, veriden öğrenilen eşikle korelasyon kuralları |
 
 ANN kural yazamaz; bu yüzden riski ANN ölçer, kuralı **yorumlanabilir bir model (karar ağacı)** üretir. Önerilen kurallar asla otomatik uygulanmaz, insan onayına sunulur.
 
 ### Benzer çalışmalardan farkı
 
 [Smart-SIEM](https://arxiv.org/abs/2605.13337) (2026) gibi çalışmalar Wazuh olaylarını ML ile **sınıflandırır**. RuleLens ise kural setinin kendisini hedef alır: hangi saldırıların kural tarafından kaçırıldığını ölçer ve bu açığı kapatacak **Wazuh kuralını önerir**. Böylece çıktı, Wazuh'un içinde ML olmadan da çalışır.
+
+## ANN: sonuçlar
+
+Model: maskelenmiş web isteği (`METOT URL DURUM`; IP, zaman, User-Agent, Referer atılır) → karakter n-gram'ları → MLP (262k → 64 → 32 → 1).
+
+**Siteye özel eğitimle çalışıyor.** AIT-LDS v1.1'deki 4 web sunucusunun her biri için model, genel saldırı örnekleri + **o sitenin ilk 3 günlük normal trafiğiyle** eğitildi ve aynı sitenin sonraki 3 gününde test edildi. Saldırılar test günlerindeydi; nikto ve Horde/Exim exploit'leri eğitimde hiç yoktu. ([rapor](docs/ann-siteye-ozel.md))
+
+| | Yakalama | Kesinlik | Yanlış alarm |
+|---|---|---|---|
+| 4 sunucu toplamı | **%90,1** | **%100** | ~274 bin normal satırda **2** |
+
+| Saldırı | Yakalama |
+|---|---|
+| nikto taraması (25 bin satır) | %94 |
+| webshell yükleme/komut (~37 satır) | ≤ %43 |
+| hydra brute force | %0: tek satırda görünmez, korelasyon kurallarının işi |
+
+**Neden siteye özel?** Hazır (genel) model kendi test senaryolarında %99,9 gösteriyordu, ama iki ezber çıktı ve ikisi de giderildi ya da belgelendi ([not 05](docs/notlar/05-ann.md)):
+
+1. **User-Agent ezberi:** Eğitimdeki simüle kullanıcıların hepsi Linux tarayıcısı kullanıyordu; model Windows Chrome'dan gelen her isteği saldırı sayıyordu. User-Agent maskelendi.
+2. **Siteye özgü "normal":** Normal trafik birkaç siteden geldiği için model tanımadığı bir sitenin sıradan sayfalarına alarm veriyor. "Normal" her siteye göre değiştiği için model korunan sitenin kendi loglarıyla eğitilmeli. Gerçek web anomali tespit ürünleri de böyle çalışır.
+
+syslog ve auth.log için model bağımsız testte genellenmedi; bu yüzden yalnızca web logları için kullanılır.
+
+## Kural yazıcı: sonuçlar
+
+Kurallar: [`rules/rulelens_web_rules.xml`](rules/rulelens_web_rules.xml) · [rapor](docs/kural-onerileri.md)
+
+- **Korelasyon kuralı:** Wazuh'un tarama kuralı (31151) sadece 4xx hatalarını sayar. Var olmayan her adresi giriş sayfasına **yönlendiren** (302) uygulamalara yapılan taramalar ona görünmez. RuleLens'in kuralı: aynı IP'den 60 saniyede N'den fazla **farklı** URL'ye 3xx. N, eğitimdeki normal trafikten öğrenildi.
+- **Tek istek kuralları:** karar ağacından, siteye özgü olmayan URL parçalarıyla.
+- **Doğrulama:** 1,3 milyon normal satırda **0 yanlış alarm**; yönlendirme taraması sırasında Wazuh'un sessiz kaldığı yerlerde ek alarm. **Sınırlama:** Bu veride yeni bir saldırgan IP'si ortaya çıkmadı; aynı saldırganlar Wazuh'a başka isteklerinden de takılıyordu. Wazuh'un asıl açıkları web dışı loglarda (kapsam raporu).
 
 ## Wazuh ile entegrasyon
 
@@ -63,6 +92,12 @@ uv run python scripts/download_cam.py      # CAM-LDS: 883 saldırı adımı + Wa
 uv run python -m rulelens.rules data/raw/rules
 uv run python scripts/validate_engine.py   # motoru gerçek Wazuh alert'leriyle karşılaştır
 uv run python -m rulelens.coverage         # kapsam raporunu üret (docs/kapsam-raporu.md)
+uv run python -m rulelens.analyzer         # kural analizini üret (docs/kural-analizi.md)
+uv run python scripts/download_ait_v1.py   # bağımsız test verisi (AIT-LDS v1.1, ~13 MB)
+uv run python -m rulelens.model            # genel ANN'i eğit (models/, docs/ann-sonuclari.md)
+uv run python -m rulelens.external_test    # bağımsız test (docs/ann-bagimsiz-test.md)
+uv run python -m rulelens.site_test        # siteye özel eğitim deneyi (docs/ann-siteye-ozel.md)
+uv run python -m rulelens.rulegen          # kural yazıcı (rules/, docs/kural-onerileri.md)
 uv run pytest
 ```
 
@@ -75,21 +110,21 @@ Büyük zip'lerin tamamı indirilmez: HTTP Range istekleriyle zip içinden yaln�
 | [Wazuh ruleset v4.9.2](https://github.com/wazuh/wazuh/tree/v4.9.2/ruleset/rules) | SSH, PAM, syslog, web, Apache, WordPress kuralları | GPLv2 |
 | [AIT Log Data Set V2.0](https://zenodo.org/records/5789064) | Günlerce **normal kullanıcı trafiği** + çok adımlı saldırı, **satır bazında** etiket (DNS, web, auth, audit) | CC BY-NC-SA 4.0 |
 | [CAM-LDS](https://zenodo.org/records/18861762) | **81 MITRE tekniği**, 883 saldırı adımı, her adım için **Wazuh alert'leri**; normal trafik yok | CC BY 4.0 |
+| [AIT Log Data Set V1.1](https://zenodo.org/records/3723082) | **Bağımsız test:** farklı ortam (Horde, OkayCMS, Debian, 2020) ve farklı saldırılar; eğitimde hiç kullanılmaz | CC BY-NC-SA 4.0 |
 
 İki veri seti birbirini tamamlıyor: AIT normal davranışı ve az sayıda saldırı türünü, CAM-LDS ise geniş saldırı çeşitliliğini ve Wazuh'un tepkisini sağlıyor.
-
-**Planlanan:** [SR-BH2020](https://fkie-cad.github.io/COMIDDS/content/datasets/sr_bh_2020) (internete açık gerçek bir WordPress sunucusundan 900 bin HTTP isteği, CC0). Modelin gerçek saldırganlara karşı testi için kullanılacak.
 
 Veri setleri repoya dahil değildir. Kullanırken ilgili makalelere atıf yapılmalıdır (bkz. Zenodo sayfaları).
 
 ## Yol haritası
 
 - [x] Proje iskeleti, kural parser'ı, veri indirme (AIT-LDS, CAM-LDS)
-- [x] Eşleştirme motoru: Wazuh decoder ve kurallarını Wazuh kurmadan çalıştırma; auth %94, Apache error %92, Apache access %88 uyum (bkz. [not 06](docs/notlar/06-eslestirme-motoru.md))
+- [x] Eşleştirme motoru: Wazuh decoder ve kurallarını Wazuh kurmadan çalıştırma; auth %94, Apache error %92, Apache access %88 uyum (bkz. [not 04](docs/notlar/04-eslestirme-motoru.md))
 - [x] [Kapsam raporu](docs/kapsam-raporu.md): MITRE tekniği başına yakalanan / kural açığı / toplama açığı
-- [ ] Kural analizörü (gürültülü, hiç tetiklenmeyen, çakışan kurallar)
-- [ ] Özellik çıkarımı + çok sınıflı MLP + risk skoru + autoencoder (veri setleri arası test)
-- [ ] Kural üretici + üretilen kuralların doğrulanması
+- [x] [Kural analizörü](docs/kural-analizi.md): gürültülü, gölgelenen, hiç tetiklenmeyen ve iyi çalışan kurallar (AIT + CAM-LDS)
+- [x] ANN (web): bağımsız test, ezber tespiti, siteye özel eğitimle %90 yakalama / %100 kesinlik
+- [x] Kural yazıcı: karar ağacı + korelasyon kuralı, zaman sıralı doğrulama
+- [ ] Gerçek Wazuh'ta (`wazuh-logtest`) üretilen kuralların doğrulanması
 
 ## Notlar
 

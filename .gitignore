@@ -10,7 +10,7 @@ data/raw/
 data/processed/
 
 # Eğitilmiş modeller
-models/*.pt
+models/
 
 # macOS
 .DS_Store

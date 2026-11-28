@@ -1,4 +1,4 @@
-# 05 — CAM-LDS: saldırı çeşitliliği ve Wazuh'un tepkisi
+# 03 — CAM-LDS: saldırı çeşitliliği ve Wazuh'un tepkisi
 
 ## Neden ikinci bir veri seti?
 
