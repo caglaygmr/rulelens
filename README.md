@@ -82,26 +82,94 @@ RuleLens bir Wazuh eklentisi değil, yanında çalışan bir **yardımcı servis
 - Üretilen kurallar `/var/ossec/etc/rules/` altına özel kural dosyası olarak eklenir.
 - Gerçek zamanlı skorlama için Wazuh'un `<integration>` mekanizması kullanılabilir.
 
-## Kurulum
+## Hızlı başlangıç
+
+### Gereksinimler
+
+| | |
+|---|---|
+| İşletim sistemi | macOS veya Linux (macOS'ta geliştirildi ve test edildi; Windows'ta WSL önerilir) |
+| Python | 3.11 veya üstü (`uv` gerekirse 3.12'yi kendisi indirir) |
+| Paket yöneticisi | [`uv`](https://docs.astral.sh/uv/) |
+| Disk | ~1 GB (veri ~150 MB, Python paketleri ~750 MB, model ~65 MB) |
+| İnternet | Veri setleri ilk çalıştırmada Zenodo ve GitHub'dan indirilir (~150 MB) |
+| Wazuh | **Gerekmez.** Kurallar Wazuh kurmadan, motorun içinde çalıştırılır |
+
+`uv` kurulu değilse:
 
 ```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+### 1. Kurulum
+
+```bash
+git clone https://github.com/caglaygmr/rulelens.git
+cd rulelens
 uv sync
-uv run python scripts/download_rules.py    # Wazuh kural ve decoder dosyaları
-uv run python scripts/download_ait.py      # AIT-LDS: 8 senaryonun etiketli logları (~45 MB)
-uv run python scripts/download_cam.py      # CAM-LDS: 883 saldırı adımı + Wazuh alert'leri (~35 MB)
-uv run python -m rulelens.rules data/raw/rules
-uv run python scripts/validate_engine.py   # motoru gerçek Wazuh alert'leriyle karşılaştır
-uv run python -m rulelens.coverage         # kapsam raporunu üret (docs/kapsam-raporu.md)
-uv run python -m rulelens.analyzer         # kural analizini üret (docs/kural-analizi.md)
-uv run python scripts/download_ait_v1.py   # bağımsız test verisi (AIT-LDS v1.1, ~13 MB)
-uv run python -m rulelens.model            # genel ANN'i eğit (models/, docs/ann-sonuclari.md)
-uv run python -m rulelens.external_test    # bağımsız test (docs/ann-bagimsiz-test.md)
-uv run python -m rulelens.site_test        # siteye özel eğitim deneyi (docs/ann-siteye-ozel.md)
-uv run python -m rulelens.rulegen          # kural yazıcı (rules/, docs/kural-onerileri.md)
 uv run pytest
 ```
 
-Büyük zip'lerin tamamı indirilmez: HTTP Range istekleriyle zip içinden yalnızca gereken dosyalar çekilir ve diske gzip'li yazılır (`scripts/remote_zip.py`).
+Testler veri indirmeden çalışır. Gerçek Wazuh kural setini kontrol eden bir test, 2. adımda kurallar indirilene kadar atlanır (`1 skipped`); diğerlerinin hepsi geçmeli.
+
+### 2. Verileri indir
+
+```bash
+uv run python scripts/download_rules.py    # Wazuh kural ve decoder dosyaları (~150 KB)
+uv run python scripts/download_ait.py      # AIT-LDS v2.0: etiketli + normal loglar (~90 MB)
+uv run python scripts/download_cam.py      # CAM-LDS: 883 saldırı adımı + Wazuh alert'leri (~45 MB)
+uv run python scripts/download_ait_v1.py   # AIT-LDS v1.1: bağımsız test verisi (~15 MB)
+```
+
+Veri setlerinin zip'leri 7–27 GB, ama tamamı indirilmez: HTTP Range istekleriyle zip içinden yalnızca gereken dosyalar çekilir ve diske gzip'li yazılır (`scripts/remote_zip.py`). İndirme yarıda kesilirse komutu tekrar çalıştırmanız yeterli; inen dosyalar atlanır. Her şey `data/raw/` altına gider ve git'e eklenmez.
+
+### 3. Çalıştır
+
+Adımlar sırayla çalıştırılmalı; her biri bir önceki adımın çıktısını kullanabilir. Raporlar `docs/` altına yazılır.
+
+| # | Komut | Ne yapar | Çıktı | Süre* |
+|---|---|---|---|---|
+| 1 | `uv run python scripts/validate_engine.py` | Motoru gerçek Wazuh alert'leriyle karşılaştırır | ekrana | ~3 dk |
+| 2 | `uv run python -m rulelens.coverage` | Wazuh'un hangi saldırı adımlarını kaçırdığını ölçer | `docs/kapsam-raporu.md` | < 1 dk |
+| 3 | `uv run python -m rulelens.analyzer` | Gürültülü, gölgelenen ve hiç tetiklenmeyen kuralları bulur | `docs/kural-analizi.md` | ~2 dk |
+| 4 | `uv run python -m rulelens.model` | **ANN'i eğitir** (5–9. adımlar için şart) | `models/`, `docs/ann-sonuclari.md` | ~3–6 dk |
+| 5 | `uv run python -m rulelens.external_test` | ANN'i hiç görmediği ortamda dener | `docs/ann-bagimsiz-test.md` | ~1 dk |
+| 6 | `uv run python -m rulelens.site_test` | Siteye özel eğitim deneyi (4 ayrı model) | `docs/ann-siteye-ozel.md` | ~10 dk (tahmini) |
+| 7 | `uv run python -m rulelens.rulegen` | **Kural yazıcı:** kuralları üretir ve doğrular | `rules/rulelens_web_rules.xml`, `docs/kural-onerileri.md` | ~7 dk |
+
+\* M4 MacBook Air'de ölçüldü. İlk çalıştırmada 4. adım ayrıca veriyi okuyup `data/processed/` altına önbelleğe alır (~1 dk); sonraki çalıştırmalar önbellekten okur.
+
+Eğitilmiş model repoda yoktur (`models/` git'e eklenmez). 5, 6 ve 7. adımlardan önce 4. adımı en az bir kez çalıştırın. Aksi halde `models/ann.json` bulunamadı hatası alırsınız.
+
+Kural setinin özetini görmek için:
+
+```bash
+uv run python -m rulelens.rules data/raw/rules
+```
+
+### 4. Üretilen kuralları Wazuh'a eklemek (isteğe bağlı)
+
+`rules/rulelens_web_rules.xml` doğrudan bir Wazuh kural dosyasıdır. Gereksinim: **Wazuh 4.3+** (kurallarda PCRE2 kullanılır).
+
+```bash
+sudo cp rules/rulelens_web_rules.xml /var/ossec/etc/rules/
+sudo chown wazuh:wazuh /var/ossec/etc/rules/rulelens_web_rules.xml
+sudo /var/ossec/bin/wazuh-logtest     # bir web log satırı yapıştırıp kuralı deneyin
+sudo systemctl restart wazuh-manager
+```
+
+- Kural ID'leri **100100**'den başlar (Wazuh'un kullanıcı kuralları aralığı). Kendi özel kurallarınızda aynı ID'ler varsa çakışır; ID'leri değiştirin.
+- Korelasyon kuralının eşiği eğitim verisinden öğrenildi. Önce kendi trafiğinizde deneyin, gerekirse `frequency` değerini yükseltin ([rapor](docs/kural-onerileri.md)).
+- Kurallar insan onayı için önerilir; gözden geçirmeden üretim ortamına eklemeyin.
+
+### Sorun giderme
+
+| Belirti | Çözüm |
+|---|---|
+| `FileNotFoundError: .../models/ann.json` | Önce 4. adımı çalıştırın: `uv run python -m rulelens.model` |
+| `FileNotFoundError: .../data/raw/...` | İlgili indirme script'ini çalıştırın (2. bölüm) |
+| İndirme `IncompleteRead` / bağlantı hatası ile durdu | Komutu tekrar çalıştırın; otomatik yeniden deneme var ve inen dosyalar atlanır |
+| Veri değişti ama sonuç aynı | Önbelleği silin: `rm data/processed/samples.pkl.gz` |
 
 ## Veri kaynakları
 
